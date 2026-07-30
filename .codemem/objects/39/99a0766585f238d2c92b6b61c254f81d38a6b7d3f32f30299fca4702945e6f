@@ -1,0 +1,1 @@
+{"type":"knowledge_commit","schema":1,"parents":["80ed3ea489754fb9b78e4b1f0de44a220c3d3bcb061054ad71d70c87ecdc1395"],"code_state":{"branch":"main"},"changes":{"add":["bca3e30b586ff8f2804677929ca64e051686b4f348bb099f1654c472723010f0"]},"message":"Start change: 建立 codemem MVP 初始基线","author":"coding-agent","created_at":"2026-07-30T02:48:20Z"}

@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"建立 codemem MVP 初始基线","intent":"将已验证的 Go CLI、版本化知识存储和 coding agent 工作流作为仓库首个可复现版本提交","source":"user","scope":{"modules":["codemem"],"files":["README.md","cmd/codemem/main.go"]},"started_by":"coding-agent","created_at":"2026-07-30T02:48:20Z"}
