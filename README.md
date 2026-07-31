@@ -133,6 +133,32 @@ Verdicts are currently `proceed` or `ask_human`. An agent must inspect code, tes
 
 All query commands support stable text output; `context`, `questions`, `log`, and `diff` also support `--json` for agents.
 
+## Enforcement: receipts and Git hooks
+
+`AGENTS.md` is guidance, not a security boundary. For local enforcement, install the managed pre-commit hook:
+
+```bash
+codemem hooks install
+```
+
+Before editing, run preflight for the intended files:
+
+```bash
+codemem preflight internal/store/store.go --json
+codemem receipt status --json
+```
+
+`preflight` writes a short-lived receipt bound to the current Git HEAD, branch, and file scope. The hook runs `codemem check-commit` and blocks a commit when the receipt is missing, expired, created for another HEAD/branch, or does not cover a staged file. It also rechecks the current preflight verdict. The receipt is runtime state and is ignored by Git.
+
+Use the same check in CI:
+
+```bash
+codemem check-commit --json
+codemem verify
+```
+
+This does not prevent an agent from reading files before loading `AGENTS.md`; it makes the pre-commit boundary enforceable. Agent hooks or skills can be added later for earlier automatic bootstrap.
+
 ## Current MVP limits
 
 - one mutable knowledge ref (`main`); commit objects already support multiple parents, but merge commands are not implemented

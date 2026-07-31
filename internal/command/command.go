@@ -2,6 +2,7 @@ package command
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,7 +14,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/KDF5000/codemem/internal/discovery"
 	"github.com/KDF5000/codemem/internal/index"
 	"github.com/KDF5000/codemem/internal/model"
 	"github.com/KDF5000/codemem/internal/store"
@@ -45,6 +48,18 @@ func (a *App) Run(args []string) error {
 		return a.change(args[1:])
 	case "preflight":
 		return a.preflight(args[1:])
+	case "check-commit":
+		return a.checkCommit(args[1:])
+	case "receipt":
+		if len(args) > 1 && args[1] == "status" {
+			return a.receiptStatus(args[2:])
+		}
+		return fmt.Errorf("usage: codemem receipt status")
+	case "hooks":
+		if len(args) > 1 && args[1] == "install" {
+			return a.hooksInstall(args[2:])
+		}
+		return fmt.Errorf("usage: codemem hooks install")
 	case "question":
 		return a.question(args[1:])
 	case "answer":
@@ -59,6 +74,8 @@ func (a *App) Run(args []string) error {
 		return a.diff(args[1:])
 	case "explore":
 		return a.explore(args[1:])
+	case "discover":
+		return a.discover(args[1:])
 	case "review-diff":
 		return a.reviewDiff(args[1:])
 	case "rebuild-index":
@@ -86,11 +103,16 @@ Usage:
   codemem change status
   codemem change finish --summary TEXT
   codemem preflight [FILE...] [--json]
+  codemem check-commit [--json]
+  codemem receipt status [--json]
+  codemem hooks install
   codemem question --text TEXT [--candidate TEXT] [--risk low|medium|high] [--file PATH]
   codemem answer QUESTION_ID --text TEXT [--by NAME]
   codemem context QUERY [--json]
   codemem questions [--json]
   codemem explore [--limit 10] [--record]
+  codemem discover status
+  codemem discover continue [--discover-timeout 30s]
   codemem review-diff [--record]
   codemem log [--json]
   codemem diff VERSION_A VERSION_B [--json]
@@ -108,6 +130,8 @@ func flags(name string, out io.Writer) *flag.FlagSet {
 
 func (a *App) init(args []string) error {
 	set := flags("init", a.Err)
+	noDiscover := set.Bool("no-discover", false, "skip auto-discovery of baseline knowledge")
+	discoverTimeout := set.Duration("discover-timeout", 30*time.Second, "timeout for auto-discovery phase")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -115,15 +139,185 @@ func (a *App) init(args []string) error {
 	if set.NArg() > 0 {
 		path = set.Arg(0)
 	}
-	s, head, err := store.Init(path)
+	root, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	counts, err := index.Rebuild(s)
+	// Probe whether codemem already initialized.
+	var s *store.Store
+	var head string
+	already := false
+	if info, err := os.Stat(filepath.Join(root, store.Directory)); err == nil && info.IsDir() {
+		already = true
+		s, err = store.Open(root)
+		if err != nil {
+			return err
+		}
+		head, err = s.Head()
+		if err != nil {
+			return err
+		}
+	} else {
+		s, head, err = store.Init(root)
+		if err != nil {
+			return err
+		}
+	}
+	indexCounts, err := index.Rebuild(s)
 	if err != nil {
 		return err
 	}
-	return writeJSON(a.Out, map[string]any{"root": s.Root, "head": head, "index": counts})
+	out := map[string]any{"root": s.Root, "head": head, "index": indexCounts}
+	if already {
+		// Read checkpoint.
+		rn := discovery.NewRunner(s, discovery.RunnerOptions{Mode: discovery.ModeStatus})
+		st, err := rn.Status()
+		if err != nil {
+			return err
+		}
+		switch st.Status {
+		case "complete", "already_complete":
+			out["discovery"] = st
+			return writeJSON(a.Out, out)
+		case "recovery_required":
+			out["discovery"] = st
+			fmt.Fprintln(a.Err, "Discovery incomplete. Run: codemem discover continue")
+			return writeJSON(a.Out, out)
+		case "partial", "not_started":
+			if st.Status == "not_started" {
+				// init happened but no discovery yet → continue below with discovery, unless --no-discover
+				if *noDiscover {
+					out["discovery"] = st
+					return writeJSON(a.Out, out)
+				}
+				// fallthrough → start fresh discovery
+			} else {
+				out["discovery"] = st
+				fmt.Fprintln(a.Err, "Discovery incomplete. Run: codemem discover continue")
+				return writeJSON(a.Out, out)
+			}
+		default:
+			out["discovery"] = st
+			return writeJSON(a.Out, out)
+		}
+	}
+	if *noDiscover {
+		return writeJSON(a.Out, out)
+	}
+	// Fresh init (or not_started on existing): run Mode=init discovery.
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if *discoverTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, *discoverTimeout)
+		defer cancel()
+	}
+	opts := discovery.RunnerOptions{Mode: discovery.ModeInit, Timeout: *discoverTimeout}
+	rn := discovery.NewRunner(s, opts)
+	report, err := rn.Run(ctx)
+	if errors.Is(err, discovery.ErrLocked) {
+		fmt.Fprintln(a.Err, err.Error())
+	} else if errors.Is(err, discovery.ErrConcurrentUpdate) {
+		fmt.Fprintln(a.Err, err.Error())
+	} else if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if report == nil {
+		report = &discovery.RunReport{Status: "error"}
+	}
+	// Final index rebuild ensures any newly published objects are searchable.
+	indexCounts, err = index.Rebuild(s)
+	if err != nil {
+		return err
+	}
+	out["index"] = indexCounts
+	if head2, err := s.Head(); err == nil {
+		out["head"] = head2
+	}
+	out["discovery"] = report
+	if report.Status != "complete" && report.Status != "already_complete" {
+		fmt.Fprintln(a.Err, "Discovery incomplete. Run: codemem discover continue")
+	}
+	return writeJSON(a.Out, out)
+}
+
+func (a *App) discover(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: codemem discover <status|continue>")
+	}
+	switch args[0] {
+	case "status":
+		return a.discoverStatus(args[1:])
+	case "continue":
+		return a.discoverContinue(args[1:])
+	default:
+		return fmt.Errorf("unknown discover subcommand %q", args[0])
+	}
+}
+
+func (a *App) discoverStatus(args []string) error {
+	set := flags("discover status", a.Err)
+	asJSON := set.Bool("json", true, "output JSON (default true)")
+	if err := set.Parse(args); err != nil {
+		return err
+	}
+	s, err := store.Open(".")
+	if err != nil {
+		return err
+	}
+	rn := discovery.NewRunner(s, discovery.RunnerOptions{Mode: discovery.ModeStatus})
+	st, err := rn.Status()
+	if err != nil {
+		return err
+	}
+	if st.Status == "recovery_required" {
+		fmt.Fprintln(a.Err, "Recovery required. Run: codemem discover continue")
+	}
+	if *asJSON {
+		return writeJSON(a.Out, st)
+	}
+	fmt.Fprintf(a.Out, "discovery status: %s\n", st.Status)
+	return nil
+}
+
+func (a *App) discoverContinue(args []string) error {
+	set := flags("discover continue", a.Err)
+	discoverTimeout := set.Duration("discover-timeout", 30*time.Second, "per-runner-call timeout")
+	if err := set.Parse(args); err != nil {
+		return err
+	}
+	s, err := store.Open(".")
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if *discoverTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, *discoverTimeout)
+		defer cancel()
+	}
+	rn := discovery.NewRunner(s, discovery.RunnerOptions{Mode: discovery.ModeContinue, Timeout: *discoverTimeout})
+	report, err := rn.Run(ctx)
+	if errors.Is(err, discovery.ErrLocked) {
+		fmt.Fprintln(a.Err, err.Error())
+		return err
+	}
+	if errors.Is(err, discovery.ErrConcurrentUpdate) {
+		fmt.Fprintln(a.Err, "Concurrent discovery update detected. Rerun.")
+		return err
+	}
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if _, err := index.Rebuild(s); err != nil {
+		return err
+	}
+	if report == nil {
+		report = &discovery.RunReport{Status: "error"}
+	}
+	if report.Status != "complete" && report.Status != "already_complete" {
+		fmt.Fprintln(a.Err, "Discovery still incomplete. Run: codemem discover continue")
+	}
+	return writeJSON(a.Out, report)
 }
 
 const agentBlockStart = "<!-- codemem-agent:start -->"
@@ -511,6 +705,9 @@ func (a *App) preflight(args []string) error {
 	if len(report.OpenQuestions) > 0 {
 		report.Verdict = "ask_human"
 		report.RequiredActions = append(report.RequiredActions, "inspect evidence and resolve relevant open questions before changing behavior")
+	}
+	if err := writePreflightReceipt(s.Root, s.CodeState(), files, report.Verdict, current); err != nil {
+		return err
 	}
 	if *asJSON {
 		return writeJSON(a.Out, report)
@@ -1022,6 +1219,24 @@ func (a *App) export(args []string) error {
 	if err != nil {
 		return err
 	}
+	db, err := index.Ensure(s)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tagged, err := index.RelationTargets(db, "supersedes", "invalidates")
+	if err != nil {
+		return err
+	}
+	tagFor := func(id string) string {
+		if rel, ok := tagged[id]; ok {
+			if rel == "supersedes" {
+				return "**[superseded]** "
+			}
+			return "**[invalidated]** "
+		}
+		return ""
+	}
 	var claims []struct {
 		ID    string
 		Value model.Claim
@@ -1064,7 +1279,8 @@ func (a *App) export(args []string) error {
 	var out strings.Builder
 	out.WriteString("# Code Memory\n\nGenerated from immutable codemem objects.\n\n## Claims\n\n")
 	for _, item := range claims {
-		fmt.Fprintf(&out, "### %s `%s`\n\n%s\n\n", item.Value.ClaimKind, item.ID[:12], item.Value.Statement)
+		tag := tagFor(item.ID)
+		fmt.Fprintf(&out, "### %s%s `%s`\n\n%s\n\n", tag, item.Value.ClaimKind, item.ID[:12], item.Value.Statement)
 		if item.Value.Reason != "" {
 			fmt.Fprintf(&out, "**Reason:** %s\n\n", item.Value.Reason)
 		}
@@ -1072,7 +1288,8 @@ func (a *App) export(args []string) error {
 	}
 	out.WriteString("## Open questions\n\n")
 	for _, item := range questions {
-		fmt.Fprintf(&out, "- `%s` **[%s]** %s\n", item.ID[:12], item.Value.Risk, item.Value.Question)
+		tag := tagFor(item.ID)
+		fmt.Fprintf(&out, "- %s`%s` **[%s]** %s\n", tag, item.ID[:12], item.Value.Risk, item.Value.Question)
 	}
 	path := filepath.Join(s.Dir(), "exports", "memory.md")
 	if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {

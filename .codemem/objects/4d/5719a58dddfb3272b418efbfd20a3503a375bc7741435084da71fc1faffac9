@@ -1,0 +1,1 @@
+{"type":"claim","schema":1,"claim_kind":"constraint","scope":{"files":["internal/index/index.go","internal/store/store.go"]},"statement":"SQLite 只作为可重建索引，不能作为知识事实来源","reason":"不可变对象才是事实来源，SQLite 删除后必须可以 rebuild","confidence":{"level":"human_confirmed","score":1},"created_at":"2026-07-30T12:15:22Z"}

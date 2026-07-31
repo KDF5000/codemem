@@ -406,3 +406,80 @@ func writeJSON(path string, value any) error {
 	}
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
+
+// --- Ref helpers (for discovery checkpoint and named refs) --------------------
+
+// RefPath returns the on-disk path for a named ref under .codemem/refs/<name>.
+// The name uses "/" separators (e.g. "discovery/current").
+func (s *Store) RefPath(name string) string {
+	return filepath.ToSlash(filepath.Join(s.Dir(), "refs", name))
+}
+
+// ReadRef reads the contents of a named ref. If the file does not exist it
+// returns ("", "", nil) — callers can distinguish "empty ref" from error.
+func (s *Store) ReadRef(name string) (string, error) {
+	p := s.RefPath(name)
+	data, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// WriteRef writes id into a named ref, creating parent directories as needed.
+func (s *Store) WriteRef(name, id string) error {
+	p := s.RefPath(name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(id+"\n"), 0o644)
+}
+
+// CASRef atomically swaps a named ref from expectedOld to newID.
+// Returns (false, nil) if current ref != expectedOld.
+// Uses read-then-write-then-rename under the assumption that the caller holds
+// the discovery advisory lock — concurrent mutation cannot happen between the
+// read and the rename when the lock is held.
+func (s *Store) CASRef(name, expectedOld, newID string) (bool, error) {
+	current, err := s.ReadRef(name)
+	if err != nil {
+		return false, err
+	}
+	if current != expectedOld {
+		return false, nil
+	}
+	p := s.RefPath(name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return false, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-ref-*")
+	if err != nil {
+		return false, err
+	}
+	tname := tmp.Name()
+	defer os.Remove(tname)
+	if _, err := tmp.Write([]byte(newID + "\n")); err != nil {
+		tmp.Close()
+		return false, err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
+	}
+	if err := os.Rename(tname, p); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// CASHead compare-and-swaps the knowledge HEAD ref (refs/heads/main).
+// Wraps CASRef with the canonical HEAD ref name.
+func (s *Store) CASHead(expectedOld, newID string) (bool, error) {
+	return s.CASRef("heads/main", expectedOld, newID)
+}

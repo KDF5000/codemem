@@ -142,6 +142,10 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 		return nil, err
 	}
 	defer db.Close()
+	filtered, err := FilteredObjectIDs(db)
+	if err != nil {
+		return nil, err
+	}
 	var rows *sql.Rows
 	if strings.TrimSpace(query) == "" {
 		rows, err = db.Query("SELECT object_id,kind,text,scope FROM search LIMIT ?", limit)
@@ -162,6 +166,9 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 		if err := rows.Scan(&result.ID, &result.Kind, &result.Text, &result.Scope); err != nil {
 			return nil, err
 		}
+		if _, drop := filtered[result.ID]; drop {
+			continue
+		}
 		results = append(results, result)
 	}
 	if err := rows.Err(); err != nil {
@@ -181,6 +188,55 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 		}
 	}
 	return results, nil
+}
+
+// FilteredObjectIDs returns the set of object IDs that should be HIDDEN from
+// user-facing search / context / preflight results. Currently: any object
+// that is the TARGET of a `supersedes` or `invalidates` relation.
+func FilteredObjectIDs(db *sql.DB) (map[string]struct{}, error) {
+	rows, err := db.Query("SELECT target_id FROM relations WHERE relation IN ('supersedes','invalidates')")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]struct{}{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = struct{}{}
+	}
+	return out, rows.Err()
+}
+
+// RelationTargets returns a map target_id → relation_name for targets of any
+// of the given relation types. Used by export tagging.
+func RelationTargets(db *sql.DB, types ...string) (map[string]string, error) {
+	if len(types) == 0 {
+		types = []string{"supersedes", "invalidates"}
+	}
+	q := "SELECT target_id, relation FROM relations WHERE relation IN (?" + strings.Repeat(",?", len(types)-1) + ")"
+	args := make([]any, len(types))
+	for i, t := range types {
+		args[i] = t
+	}
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, rel string
+		if err := rows.Scan(&id, &rel); err != nil {
+			return nil, err
+		}
+		if existing, ok := out[id]; !ok || rel == "supersedes" || (rel == "invalidates" && existing != "supersedes") {
+			out[id] = rel
+		}
+	}
+	return out, rows.Err()
 }
 
 func ResolvedQuestions(s *store.Store) (map[string]bool, error) {

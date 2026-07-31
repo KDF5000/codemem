@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const SchemaVersion = 1
 
@@ -116,4 +119,61 @@ type KnowledgeCommit struct {
 
 func Now() string {
 	return time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+}
+
+type DiscoveryCheckpoint struct {
+	Type                string                  `json:"type"`
+	Schema              int                     `json:"schema"`
+	CodeState           CodeState               `json:"code_state"`
+	StartedAt           string                  `json:"started_at"`
+	UpdatedAt           string                  `json:"updated_at"`
+	Scanners            map[string]ScannerState `json:"scanners"`
+	LastPublishedCommit string                  `json:"last_published_commit,omitempty"`
+	Staged              map[string]StagedBundle `json:"staged,omitempty"`
+	PendingCommit       *PendingCommit          `json:"pending_commit,omitempty"`
+}
+
+type ScannerState struct {
+	Status         string                `json:"status"`
+	ScannerVersion string                `json:"scanner_version"`
+	Cursor         json.RawMessage       `json:"cursor,omitempty"`
+	Scopes         map[string]ScopeState `json:"scopes,omitempty"`
+	TotalEstimate  int                   `json:"total_estimate,omitempty"`
+	DurationMs     int                   `json:"duration_ms,omitempty"`
+	Error          string                `json:"error,omitempty"`
+}
+
+type ScopeState struct {
+	Fingerprint ScopeFingerprint  `json:"fingerprint"`
+	Objects     map[string]string `json:"objects"`
+}
+
+type ScopeFingerprint struct {
+	Scope string `json:"scope"`
+	Algo  string `json:"algo"`
+	Hash  string `json:"hash"`
+}
+
+type StagedBundle struct {
+	Objects           map[string]string   `json:"objects"`
+	SelectedQuestions map[string]struct{} `json:"selected_questions"`
+	Relations         map[string]string   `json:"relations"`
+	CreatedAt         string              `json:"created_at"`
+}
+
+type PendingCommit struct {
+	CommitID     string   `json:"commit_id"`
+	Additions    []string `json:"additions"`
+	Relations    []string `json:"relations"`
+	Message      string   `json:"message"`
+	CheckpointID string   `json:"checkpoint_id"`
+}
+
+type DiscoveryTombstone struct {
+	Type      string    `json:"type"`
+	Schema    int       `json:"schema"`
+	Reason    string    `json:"reason"`
+	Scanner   string    `json:"scanner"`
+	CodeState CodeState `json:"code_state"`
+	CreatedAt string    `json:"created_at"`
 }

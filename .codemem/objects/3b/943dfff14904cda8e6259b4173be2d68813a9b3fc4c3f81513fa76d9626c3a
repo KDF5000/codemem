@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"评估 SQLite 存储位置","intent":"确认 SQLite 是否可以作为 codemem 的唯一知识存储","source":"user","scope":{"files":["internal/index/index.go","internal/store/store.go"]},"started_by":"coding-agent","created_at":"2026-07-30T12:16:11Z"}
