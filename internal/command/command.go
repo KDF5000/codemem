@@ -642,13 +642,14 @@ func (a *App) changeFinish(args []string) error {
 }
 
 type preflightReport struct {
-	Verdict          string         `json:"verdict"`
-	Files            []string       `json:"files"`
-	ActiveChange     string         `json:"active_change,omitempty"`
-	RelatedKnowledge []index.Result `json:"related_knowledge"`
-	OpenQuestions    []index.Result `json:"open_questions"`
-	Warnings         []string       `json:"warnings,omitempty"`
-	RequiredActions  []string       `json:"required_actions,omitempty"`
+	Verdict              string         `json:"verdict"`
+	Files                []string       `json:"files"`
+	ActiveChange         string         `json:"active_change,omitempty"`
+	RelatedKnowledge     []index.Result `json:"related_knowledge"`
+	ConfirmedConstraints []index.Result `json:"confirmed_constraints"`
+	OpenQuestions        []index.Result `json:"open_questions"`
+	Warnings             []string       `json:"warnings,omitempty"`
+	RequiredActions      []string       `json:"required_actions,omitempty"`
 }
 
 func (a *App) preflight(args []string) error {
@@ -672,7 +673,7 @@ func (a *App) preflight(args []string) error {
 		return err
 	}
 	report := preflightReport{Verdict: "proceed", Files: files, ActiveChange: current,
-		RelatedKnowledge: []index.Result{}, OpenQuestions: []index.Result{}}
+		RelatedKnowledge: []index.Result{}, ConfirmedConstraints: []index.Result{}, OpenQuestions: []index.Result{}}
 	seen := map[string]bool{}
 	for _, file := range files {
 		results, searchErr := index.Search(s, file, 50)
@@ -691,8 +692,13 @@ func (a *App) preflight(args []string) error {
 			report.RelatedKnowledge = append(report.RelatedKnowledge, result)
 			if result.Kind == "observation" || result.Kind == "decision" || result.Kind == "constraint" {
 				var claim model.Claim
-				if err := s.Get(result.ID, &claim); err == nil && claim.Confidence.Level == "inferred" {
-					report.Warnings = append(report.Warnings, "inferred claim requires verification: "+result.ID[:12])
+				if err := s.Get(result.ID, &claim); err == nil {
+					if claim.Confidence.Level == "inferred" {
+						report.Warnings = append(report.Warnings, "inferred claim requires verification: "+result.ID[:12])
+					}
+					if result.Kind == "constraint" && claim.Confidence.Level == "human_confirmed" {
+						report.ConfirmedConstraints = append(report.ConfirmedConstraints, result)
+					}
 				}
 			}
 		}
@@ -709,6 +715,10 @@ func (a *App) preflight(args []string) error {
 		report.Verdict = "ask_human"
 		report.RequiredActions = append(report.RequiredActions, "inspect evidence and resolve relevant open questions before changing behavior")
 	}
+	if len(report.ConfirmedConstraints) > 0 {
+		report.Verdict = "ask_human"
+		report.RequiredActions = append(report.RequiredActions, "read confirmed constraints and ask before overriding them")
+	}
 	if err := writePreflightReceipt(s.Root, s.CodeState(), files, report.Verdict, current); err != nil {
 		return err
 	}
@@ -718,6 +728,9 @@ func (a *App) preflight(args []string) error {
 	fmt.Fprintf(a.Out, "Verdict: %s\nFiles: %s\n", report.Verdict, strings.Join(report.Files, ", "))
 	for _, action := range report.RequiredActions {
 		fmt.Fprintf(a.Out, "Action: %s\n", action)
+	}
+	for _, constraint := range report.ConfirmedConstraints {
+		fmt.Fprintf(a.Out, "Confirmed constraint %s: %s\n", constraint.ID[:12], constraint.Text)
 	}
 	for _, question := range report.OpenQuestions {
 		fmt.Fprintf(a.Out, "Open question %s: %s\n", question.ID[:12], question.Text)
