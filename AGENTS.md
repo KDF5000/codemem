@@ -25,3 +25,7 @@ Before finishing:
 4. Run `codemem change finish --summary ...`.
 5. Never edit files under `.codemem/objects` manually.
 <!-- codemem-agent:end -->
+
+## Project planning
+
+Read [`docs/ROADMAP.md`](docs/ROADMAP.md) before proposing or implementing project changes. It defines the product goal, non-negotiable architecture principles, current phase, acceptance criteria, and next priorities.

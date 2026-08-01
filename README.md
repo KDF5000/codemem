@@ -12,6 +12,8 @@
 
 SQLite is never the source of truth. Deleting it and running `codemem rebuild-index` preserves all knowledge.
 
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the product plan, implementation phases, and non-goals.
+
 ## Install
 
 ```bash
