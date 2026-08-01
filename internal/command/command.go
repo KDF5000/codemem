@@ -87,6 +87,8 @@ func (a *App) Run(args []string) error {
 		return a.export(args[1:])
 	case "verify":
 		return a.verify(args[1:])
+	case "doctor":
+		return a.doctor(args[1:])
 	case "help", "-h", "--help":
 		return a.usage()
 	default:
@@ -122,7 +124,8 @@ Usage:
   codemem diff VERSION_A VERSION_B [--json]
   codemem rebuild-index
   codemem export
-  codemem verify`)
+  codemem verify
+  codemem doctor [--json]`)
 	return nil
 }
 
@@ -1049,6 +1052,106 @@ func (a *App) verify(args []string) error {
 	}
 	fmt.Fprintln(a.Out, "ok")
 	return nil
+}
+
+type doctorCheck struct {
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type doctorReport struct {
+	OK     bool                   `json:"ok"`
+	Checks map[string]doctorCheck `json:"checks"`
+	Counts map[string]int         `json:"index_counts,omitempty"`
+}
+
+func (a *App) doctor(args []string) error {
+	set := flags("doctor", a.Err)
+	var jsonRequested bool
+	args, jsonRequested = removeBoolFlag(args, "--json")
+	asJSON := set.Bool("json", jsonRequested, "JSON output")
+	if err := set.Parse(args); err != nil {
+		return err
+	}
+	s, err := store.Open(".")
+	if err != nil {
+		return err
+	}
+	report := doctorReport{OK: true, Checks: map[string]doctorCheck{}}
+	if err := s.Verify(); err != nil {
+		report.OK = false
+		report.Checks["objects"] = doctorCheck{Detail: err.Error()}
+	} else {
+		report.Checks["objects"] = doctorCheck{OK: true, Detail: "content-addressed objects and commit DAG verified"}
+	}
+	for _, refName := range []string{"heads/main", "changes/current", "discovery/current"} {
+		value, err := s.ReadRef(refName)
+		key := "ref_" + strings.ReplaceAll(refName, "/", "_")
+		if err != nil {
+			report.OK = false
+			report.Checks[key] = doctorCheck{Detail: err.Error()}
+			continue
+		}
+		if value == "" {
+			report.Checks[key] = doctorCheck{OK: true, Detail: "absent"}
+			continue
+		}
+		var raw json.RawMessage
+		if err := s.Get(value, &raw); err != nil {
+			report.OK = false
+			report.Checks[key] = doctorCheck{Detail: fmt.Sprintf("%s -> %v", value[:min(len(value), 12)], err)}
+		} else {
+			report.Checks[key] = doctorCheck{OK: true, Detail: value[:min(len(value), 12)]}
+		}
+	}
+	counts, err := index.Rebuild(s)
+	if err != nil {
+		report.OK = false
+		report.Checks["index_rebuild"] = doctorCheck{Detail: err.Error()}
+	} else {
+		report.Counts = counts
+		report.Checks["index_rebuild"] = doctorCheck{OK: true, Detail: "SQLite index rebuilt from immutable objects"}
+	}
+	if *asJSON {
+		return writeJSON(a.Out, report)
+	}
+	if report.OK {
+		fmt.Fprintln(a.Out, "ok")
+	} else {
+		fmt.Fprintln(a.Out, "failed")
+	}
+	for _, name := range sortedKeys(report.Checks) {
+		check := report.Checks[name]
+		status := "ok"
+		if !check.OK {
+			status = "FAILED"
+		}
+		fmt.Fprintf(a.Out, "%s: %s", name, status)
+		if check.Detail != "" {
+			fmt.Fprintf(a.Out, " (%s)", check.Detail)
+		}
+		fmt.Fprintln(a.Out)
+	}
+	if !report.OK {
+		return errors.New("doctor checks failed")
+	}
+	return nil
+}
+
+func sortedKeys(values map[string]doctorCheck) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func writeJSON(out io.Writer, value any) error {
