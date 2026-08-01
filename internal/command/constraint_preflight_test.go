@@ -36,4 +36,11 @@ func TestPreflightBlocksOnConfirmedConstraint(t *testing.T) {
 	if !strings.Contains(out.String(), `"verdict": "ask_human"`) || !strings.Contains(out.String(), `"confirmed_constraints"`) {
 		t.Fatalf("confirmed constraint did not block preflight: %s", out.String())
 	}
+	out.Reset()
+	if err := app.Run([]string{"change", "status"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"preflight"`) || !strings.Contains(out.String(), `"verdict": "ask_human"`) {
+		t.Fatalf("change status did not surface preflight verdict: %s", out.String())
+	}
 }

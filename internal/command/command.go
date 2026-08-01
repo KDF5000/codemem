@@ -2,6 +2,7 @@ package command
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -589,7 +590,27 @@ func (a *App) changeStatus(args []string) error {
 	if err := s.Get(id, &value); err != nil {
 		return err
 	}
-	return writeJSON(a.Out, map[string]any{"active": true, "id": id, "change": value})
+	result := map[string]any{"active": true, "id": id, "change": value}
+	// Agents commonly run `change status` as their first workflow step and
+	// then forget the explicit preflight command. Make that safe: refresh the
+	// active change's exact file-scoped preflight and expose its verdict here.
+	if len(value.Scope.Files) > 0 {
+		var preflightOut bytes.Buffer
+		probe := &App{Out: &preflightOut, Err: a.Err}
+		preflightArgs := append([]string{}, value.Scope.Files...)
+		preflightArgs = append(preflightArgs, "--json")
+		if err := probe.preflight(preflightArgs); err != nil {
+			result["preflight_error"] = err.Error()
+		} else {
+			var report preflightReport
+			if err := json.Unmarshal(preflightOut.Bytes(), &report); err != nil {
+				result["preflight_error"] = err.Error()
+			} else {
+				result["preflight"] = report
+			}
+		}
+	}
+	return writeJSON(a.Out, result)
 }
 
 func (a *App) changeFinish(args []string) error {
