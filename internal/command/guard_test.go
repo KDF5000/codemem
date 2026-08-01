@@ -68,6 +68,20 @@ func TestPreflightReceiptAndCommitHook(t *testing.T) {
 	if !strings.Contains(string(hook), hookStart) || !strings.Contains(string(hook), "codemem check-commit") {
 		t.Fatalf("managed hook missing: %s", hook)
 	}
+	sessionScript, err := os.ReadFile(filepath.Join(root, ".codemem", "hooks", sessionHookName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sessionScript), "codemem bootstrap --json") {
+		t.Fatalf("session-start script missing bootstrap: %s", sessionScript)
+	}
+	out.Reset()
+	if err := app.Run([]string{"bootstrap", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"active_change"`) || !strings.Contains(out.String(), `"instructions"`) {
+		t.Fatalf("bootstrap output missing workflow context: %s", out.String())
+	}
 }
 
 func TestCheckCommitBlocksWithoutReceipt(t *testing.T) {

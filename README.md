@@ -139,7 +139,28 @@ All query commands support stable text output; `context`, `questions`, `log`, an
 
 ```bash
 codemem hooks install
+# Registers the pre-commit guard and generates:
+# .codemem/hooks/session-start.sh
 ```
+
+`codemem hooks install` detects installed Claude Code, Codex, Trae CLI, and pi commands/config directories, then writes only project-local integration files:
+
+```text
+.claude/settings.local.json   # Claude Code SessionStart
+.codex/hooks.json              # Codex SessionStart
+.trae/hooks.json              # Trae CLI SessionStart
+.pi/extensions/codemem.ts      # pi session_start/before_agent_start
+```
+
+Existing JSON configuration is preserved and repeated installation is idempotent. It does not modify `~/.claude`, `~/.codex`, or `~/.trae`.
+
+For pi, the project-local `.pi/extensions/codemem.ts` automatically runs the read-only bootstrap and injects its result before each agent run. For other agents with a SessionStart hook, register `.codemem/hooks/session-start.sh`; it runs:
+
+```bash
+codemem bootstrap --json
+```
+
+This injects the repository, active change, receipt state, and required codemem workflow before the agent acts. It does not modify code or knowledge.
 
 Before editing, run preflight for the intended files:
 

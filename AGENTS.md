@@ -3,6 +3,8 @@
 
 This repository uses codemem. Treat it as the source of truth for recorded implementation intent.
 
+If you are running pi, the project-local `.pi/extensions/codemem.ts` automatically injects read-only bootstrap context before each agent run. Other agents can register `.codemem/hooks/session-start.sh` with their SessionStart hook. The Git pre-commit hook remains the final enforcement boundary.
+
 Before changing code:
 1. Run `codemem change status`. If there is no active change, run `codemem change start --title ... --intent ... --file ...` using the user's stated intent.
 2. Run `codemem preflight <relevant-files> --json`. This creates a short-lived receipt; do not broaden the file scope afterward.

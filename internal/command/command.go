@@ -60,6 +60,8 @@ func (a *App) Run(args []string) error {
 			return a.hooksInstall(args[2:])
 		}
 		return fmt.Errorf("usage: codemem hooks install")
+	case "bootstrap":
+		return a.bootstrap(args[1:])
 	case "question":
 		return a.question(args[1:])
 	case "answer":
@@ -106,6 +108,7 @@ Usage:
   codemem check-commit [--json]
   codemem receipt status [--json]
   codemem hooks install
+  codemem bootstrap [--json]
   codemem question --text TEXT [--candidate TEXT] [--risk low|medium|high] [--file PATH]
   codemem answer QUESTION_ID --text TEXT [--by NAME]
   codemem context QUERY [--json]
