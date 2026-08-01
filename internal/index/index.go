@@ -133,7 +133,18 @@ func Ensure(s *store.Store) (*sql.DB, error) {
 			return nil, err
 		}
 	}
-	return sql.Open("sqlite", s.DBPath())
+	// Queries must work in read-only agent sandboxes. Rebuild is the only
+	// writable path; normal context/preflight/export queries use SQLite's
+	// read-only URI and never attempt WAL/schema writes.
+	db, err := sql.Open("sqlite", "file:"+s.DBPath()+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func Search(s *store.Store, query string, limit int) ([]Result, error) {
