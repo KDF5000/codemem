@@ -1167,6 +1167,7 @@ func (a *App) doctor(args []string) error {
 		}
 	}
 
+	activeChange, _ := s.CurrentChange()
 	receipt, receiptErr := readPreflightReceipt(s.Root)
 	if errors.Is(receiptErr, os.ErrNotExist) {
 		report.Checks["receipt"] = doctorCheck{OK: true, Detail: "missing (run preflight before editing)"}
@@ -1174,8 +1175,12 @@ func (a *App) doctor(args []string) error {
 		report.OK = false
 		report.Checks["receipt"] = doctorCheck{Detail: receiptErr.Error()}
 	} else if reason, _ := receiptAllows(receipt, s.Root, s.CodeState(), receipt.Files); reason != "" {
-		report.OK = false
-		report.Checks["receipt"] = doctorCheck{Detail: reason}
+		if activeChange == "" {
+			report.Checks["receipt"] = doctorCheck{OK: true, Detail: reason + " (no active change)"}
+		} else {
+			report.OK = false
+			report.Checks["receipt"] = doctorCheck{Detail: reason}
+		}
 	} else {
 		report.Checks["receipt"] = doctorCheck{OK: true, Detail: "valid"}
 	}
