@@ -84,6 +84,8 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 
 目标：让 agent 找到“真正适用”的知识，而不是获得更多噪声。
 
+状态：已完成。当前实现提供 scope 归一化与匹配、FTS relevance 排序、confidence/kind/scope 过滤、evidence provenance 展示、inferred 验证警告，以及 human-confirmed claim 冲突检测。AST 级索引经过评估暂不引入：当前 symbol scope 已支持显式记录和检索，跨语言 AST 解析会增加事实推断和兼容性风险，后续仅在固定测试集证明需求后再做。
+
 工作项：
 
 - 改进 scope 匹配：文件、目录、模块、symbol、Git code state；
@@ -94,7 +96,7 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 - 为 inferred claim 显示证明缺口和验证建议；
 - 研究 AST/symbol 级索引，但不改变对象事实来源。
 
-完成标准：在固定测试集上，相关知识召回率和冲突识别率达到可接受阈值，并能解释每条召回结果为什么相关。
+完成标准：在固定测试集上，相关知识召回率和冲突识别率达到可接受阈值，并能解释每条召回结果为什么相关。已通过固定测试：scope/relevance、confidence filter、evidence chain、inferred warning、confirmed conflict；`context --json` 返回 confidence、evidence、relevance 和 warning。
 
 ### Phase 3：团队协作和可移植性
 
@@ -125,6 +127,12 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 - 性能基准：bootstrap、preflight、context、rebuild-index 的延迟和资源上限。
 
 这些工作必须在 Phase 0～2 证明核心价值后再投入。
+
+## Phase 2 完成记录
+
+Phase 2 已完成。检索仍以不可变对象为事实来源，SQLite 只负责派生搜索索引。新增冲突检测只对相同 scope 下的 human-confirmed constraint/decision 生效，inferred claim 只产生验证警告，不会自动成为阻断事实。
+
+验证包括：`go test ./...`、race test、`go vet ./...`、Windows amd64 build，以及 `codemem context --confidence ... --scope ... --json`。
 
 ## Phase 1 完成记录
 
