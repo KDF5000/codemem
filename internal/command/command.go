@@ -1112,6 +1112,70 @@ func (a *App) doctor(args []string) error {
 		report.Counts = counts
 		report.Checks["index_rebuild"] = doctorCheck{OK: true, Detail: "SQLite index rebuilt from immutable objects"}
 	}
+
+	if executable, err := os.Executable(); err != nil {
+		report.OK = false
+		report.Checks["binary"] = doctorCheck{Detail: err.Error()}
+	} else if info, err := os.Stat(executable); err != nil || info.Size() == 0 || info.Mode().Perm()&0o111 == 0 {
+		report.OK = false
+		detail := executable
+		if err != nil {
+			detail += ": " + err.Error()
+		} else {
+			detail += ": missing executable bit or empty file"
+		}
+		report.Checks["binary"] = doctorCheck{Detail: detail}
+	} else {
+		report.Checks["binary"] = doctorCheck{OK: true, Detail: executable}
+	}
+
+	gitDir := gitOutput(s.Root, "rev-parse", "--git-dir")
+	if gitDir == "" {
+		report.Checks["hooks"] = doctorCheck{OK: true, Detail: "not a Git repository"}
+	} else {
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(s.Root, gitDir)
+		}
+		preCommit := filepath.Join(gitDir, "hooks", "pre-commit")
+		sessionHook := filepath.Join(s.Dir(), "hooks", sessionHookName)
+		preOK, preDetail := fileContains(preCommit, "codemem check-commit")
+		sessionOK, sessionDetail := fileContains(sessionHook, "codemem bootstrap --json")
+		if !preOK || !sessionOK {
+			report.OK = false
+			report.Checks["hooks"] = doctorCheck{Detail: "pre-commit=" + preDetail + ", session-start=" + sessionDetail}
+		} else {
+			report.Checks["hooks"] = doctorCheck{OK: true, Detail: "pre-commit and session-start installed"}
+		}
+	}
+
+	receipt, receiptErr := readPreflightReceipt(s.Root)
+	if errors.Is(receiptErr, os.ErrNotExist) {
+		report.Checks["receipt"] = doctorCheck{OK: true, Detail: "missing (run preflight before editing)"}
+	} else if receiptErr != nil {
+		report.OK = false
+		report.Checks["receipt"] = doctorCheck{Detail: receiptErr.Error()}
+	} else if reason, _ := receiptAllows(receipt, s.Root, s.CodeState(), receipt.Files); reason != "" {
+		report.OK = false
+		report.Checks["receipt"] = doctorCheck{Detail: reason}
+	} else {
+		report.Checks["receipt"] = doctorCheck{OK: true, Detail: "valid"}
+	}
+
+	permissionPaths := []string{s.Dir(), s.ObjectsDir(), filepath.Dir(s.RefPath("heads/main"))}
+	permissionOK := true
+	for _, path := range permissionPaths {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm()&0o200 == 0 {
+			permissionOK = false
+			break
+		}
+	}
+	if !permissionOK {
+		report.OK = false
+		report.Checks["permissions"] = doctorCheck{Detail: "codemem directories are not writable"}
+	} else {
+		report.Checks["permissions"] = doctorCheck{OK: true, Detail: "codemem directories writable"}
+	}
 	if *asJSON {
 		return writeJSON(a.Out, report)
 	}
@@ -1136,6 +1200,20 @@ func (a *App) doctor(args []string) error {
 		return errors.New("doctor checks failed")
 	}
 	return nil
+}
+
+func fileContains(path, needle string) (bool, string) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, "missing"
+	}
+	if err != nil {
+		return false, err.Error()
+	}
+	if !strings.Contains(string(data), needle) {
+		return false, "missing managed command"
+	}
+	return true, "installed"
 }
 
 func sortedKeys(values map[string]doctorCheck) []string {

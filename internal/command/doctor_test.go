@@ -34,6 +34,11 @@ func TestDoctorVerifiesObjectsAndRebuildsIndex(t *testing.T) {
 	if !report.OK || !report.Checks["objects"].OK || !report.Checks["index_rebuild"].OK {
 		t.Fatalf("unexpected doctor report: %s", out.String())
 	}
+	for _, name := range []string{"binary", "hooks", "receipt", "permissions"} {
+		if !report.Checks[name].OK {
+			t.Fatalf("doctor check %s failed: %#v", name, report.Checks[name])
+		}
+	}
 	if !strings.Contains(report.Checks["index_rebuild"].Detail, "rebuilt") {
 		t.Fatalf("missing rebuild detail: %#v", report.Checks["index_rebuild"])
 	}
