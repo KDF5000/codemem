@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"Persist codemem knowledge","intent":"Commit the current reachable codemem objects and refs so project knowledge is available to other agents and clones.","source":"user","scope":{"files":[".codemem/objects",".codemem/refs"]},"started_by":"coding-agent","created_at":"2026-08-02T13:30:07Z"}

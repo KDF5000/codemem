@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"finish","title":"Mark Phase 1 complete","intent":"Record Phase 1 implementation and validation completion in the project roadmap.","summary":"Marked Phase 1 complete after implementation and full validation.","source":"user","scope":{"files":["docs/ROADMAP.md"]},"started_by":"coding-agent","created_at":"2026-08-02T10:58:04Z"}

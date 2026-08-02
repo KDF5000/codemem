@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"Mark Phase 2 complete","intent":"Record completion and validation of knowledge quality and retrieval quality improvements.","source":"user","scope":{"files":["docs/ROADMAP.md"]},"started_by":"coding-agent","created_at":"2026-08-02T11:23:05Z"}

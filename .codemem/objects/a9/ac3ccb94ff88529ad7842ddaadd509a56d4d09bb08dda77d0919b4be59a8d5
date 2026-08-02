@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"只读检查项目，提出无法确定的问题","intent":"按AGENTS.md要求执行codemem workflow，只读检查当前仓库，找出仅凭代码/Git历史/已确认知识无法确定的一个问题并向用户提问","source":"user","scope":{"files":["internal/command/command.go","internal/command/doctor_test.go"]},"started_by":"coding-agent","created_at":"2026-08-01T14:05:34Z"}

@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"finish","title":"Mark Phase 3 complete","intent":"Record completion and validation of local knowledge collaboration and portability MVP.","summary":"Marked Phase 3 local collaboration and portability MVP complete.","source":"user","scope":{"files":["docs/ROADMAP.md"]},"started_by":"coding-agent","created_at":"2026-08-02T11:35:27Z"}
