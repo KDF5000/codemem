@@ -673,6 +673,7 @@ func (a *App) changeFinish(args []string) error {
 }
 
 type preflightReport struct {
+	Schema               int            `json:"schema"`
 	Verdict              string         `json:"verdict"`
 	Files                []string       `json:"files"`
 	ActiveChange         string         `json:"active_change,omitempty"`
@@ -703,7 +704,7 @@ func (a *App) preflight(args []string) error {
 	if err != nil {
 		return err
 	}
-	report := preflightReport{Verdict: "proceed", Files: files, ActiveChange: current,
+	report := preflightReport{Schema: model.SchemaVersion, Verdict: "proceed", Files: files, ActiveChange: current,
 		RelatedKnowledge: []index.Result{}, ConfirmedConstraints: []index.Result{}, OpenQuestions: []index.Result{}}
 	seen := map[string]bool{}
 	for _, file := range files {
@@ -1074,6 +1075,7 @@ type doctorCheck struct {
 }
 
 type doctorReport struct {
+	Schema int                    `json:"schema"`
 	OK     bool                   `json:"ok"`
 	Checks map[string]doctorCheck `json:"checks"`
 	Counts map[string]int         `json:"index_counts,omitempty"`
@@ -1091,7 +1093,7 @@ func (a *App) doctor(args []string) error {
 	if err != nil {
 		return err
 	}
-	report := doctorReport{OK: true, Checks: map[string]doctorCheck{}}
+	report := doctorReport{Schema: model.SchemaVersion, OK: true, Checks: map[string]doctorCheck{}}
 	integrity, err := s.Integrity()
 	if err != nil {
 		report.OK = false

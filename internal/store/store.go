@@ -359,6 +359,7 @@ func (s *Store) Reachable(start string) (map[string]bool, error) {
 }
 
 type IntegrityReport struct {
+	Schema    int      `json:"schema"`
 	Objects   int      `json:"objects"`
 	Commits   int      `json:"commits"`
 	Reachable int      `json:"reachable"`
@@ -415,7 +416,7 @@ func (s *Store) Integrity() (IntegrityReport, error) {
 			orphans = append(orphans, id)
 		}
 	}
-	return IntegrityReport{Objects: len(ids), Commits: len(commits), Reachable: len(live), Orphans: len(orphans), OrphanIDs: orphans}, nil
+	return IntegrityReport{Schema: model.SchemaVersion, Objects: len(ids), Commits: len(commits), Reachable: len(live), Orphans: len(orphans), OrphanIDs: orphans}, nil
 }
 
 func (s *Store) objectPath(id string) string {

@@ -31,6 +31,9 @@ func TestDoctorVerifiesObjectsAndRebuildsIndex(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
+	if report.Schema != 1 {
+		t.Fatalf("unexpected doctor schema: %d", report.Schema)
+	}
 	if !report.OK || !report.Checks["objects"].OK || !report.Checks["index_rebuild"].OK {
 		t.Fatalf("unexpected doctor report: %s", out.String())
 	}
