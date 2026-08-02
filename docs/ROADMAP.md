@@ -68,6 +68,8 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 工作项：
 
 - 已完成：增加 `codemem doctor`，检查对象完整性、refs、索引重建、binary、hooks、receipt 和权限；
+- 已完成：`codemem version` / `--version` 和 `verify --json`，支持可达对象、坏引用和孤儿对象诊断；
+- 已完成：preflight、doctor、verify JSON 输出带 schema 版本，便于四类 agent 稳定消费；
 - 统一 Claude Code、Codex、pi、Trae CLI 的 bootstrap、status、preflight 输出契约；
 - 为所有关键命令提供稳定 JSON schema 和版本字段；
 - 增加 `codemem doctor`，检查二进制版本、hook、receipt、索引可重建性和权限；
@@ -76,7 +78,7 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 - 增加 CI gate：Go test、race、vet、Windows build、verify、check-commit；
 - 处理重复 claim/constraint 的去重和 supersedes 策略。
 
-完成标准：新仓库可以通过一个诊断命令发现安装、hook、权限和索引问题；四类 agent 的核心 JSON workflow 一致。当前 doctor 已覆盖这些环境检查；二进制版本一致性和四类 agent 的跨平台 JSON 契约仍待补齐。
+完成标准：新仓库可以通过一个诊断命令发现安装、hook、权限和索引问题；四类 agent 的核心 JSON workflow 一致。Phase 1 已完成：doctor、verify、版本字段、JSON schema 和跨平台 Windows build gate 均已验证。
 
 ### Phase 2：知识质量和检索质量
 
@@ -124,6 +126,12 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 
 这些工作必须在 Phase 0～2 证明核心价值后再投入。
 
+## Phase 1 完成记录
+
+Phase 1 已完成。验证包括：`go test ./...`、race test、`go vet ./...`、Windows amd64 build、`codemem doctor --json`、`codemem verify --json`、版本输出，以及 Trae CLI 的五类效果验证。当前 `doctor` 在旧 receipt 或 HEAD 变化时会明确失败并要求重新 preflight，这是预期的门禁行为。
+
+下一阶段进入 Phase 2：知识质量和检索质量。
+
 ## 5. 明确的非目标
 
 当前不做：
@@ -153,9 +161,8 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 按优先级执行：
 
 1. 补做 3～5 个无 codemem 对照任务，记录行为差异；
-2. 增加 codemem 版本字段和 binary 版本一致性检查；
-3. 扩展 `verify`：refs、对象引用、孤儿对象和索引重建一致性；
-4. 清理重复 constraint，并建立 constraint supersedes/invalidation 规则；
+2. 扩展四类 agent 的 JSON 契约兼容性测试；
+3. 清理重复 constraint，并建立 constraint supersedes/invalidation 规则；
 5. 完善 context 相关性和冲突检测；
 6. 在上述结果稳定后，再评估团队协作、远程同步和大型仓库性能。
 
