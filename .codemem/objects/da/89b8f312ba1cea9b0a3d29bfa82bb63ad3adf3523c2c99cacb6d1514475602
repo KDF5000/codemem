@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"Prepare v0.1.0 release","intent":"Package reproducible Linux and macOS codemem binaries without committing generated release artifacts.","source":"user","scope":{"files":[".gitignore"]},"started_by":"coding-agent","created_at":"2026-08-02T13:34:59Z"}
