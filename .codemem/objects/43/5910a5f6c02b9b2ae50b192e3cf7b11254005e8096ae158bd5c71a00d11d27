@@ -1,0 +1,1 @@
+{"type":"change","schema":1,"phase":"start","title":"Update README for current codemem capabilities","intent":"Document the completed phases, current commands, portable knowledge bundles, and repository commit policy.","source":"user","scope":{"files":["README.md"]},"started_by":"coding-agent","created_at":"2026-08-02T13:31:39Z"}
