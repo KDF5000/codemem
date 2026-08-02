@@ -44,6 +44,25 @@ func TestContentAddressingAndCommitHistory(t *testing.T) {
 	}
 }
 
+func TestIntegrityReportsOrphanObjects(t *testing.T) {
+	root := t.TempDir()
+	s, _, err := store.Init(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan, err := s.Put(model.Claim{Type: "claim", Schema: 1, ClaimKind: "observation", Statement: "uncommitted test object", Confidence: model.Confidence{Level: "observed"}, CreatedAt: "2026-01-01T00:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := s.Integrity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Orphans != 1 || len(report.OrphanIDs) != 1 || report.OrphanIDs[0] != orphan {
+		t.Fatalf("unexpected integrity report: %#v", report)
+	}
+}
+
 func TestIndexStoredOutsideRepositoryWhenGitExists(t *testing.T) {
 	root := t.TempDir()
 	mustRun(t, root, "git", "init", "-q")

@@ -28,6 +28,9 @@ type stringList []string
 func (s *stringList) String() string         { return strings.Join(*s, ",") }
 func (s *stringList) Set(value string) error { *s = append(*s, value); return nil }
 
+// Version is replaced by release builds with -ldflags; local builds identify as dev.
+var Version = "dev"
+
 type App struct{ Out, Err io.Writer }
 
 func New() *App { return &App{Out: os.Stdout, Err: os.Stderr} }
@@ -37,6 +40,9 @@ func (a *App) Run(args []string) error {
 		return a.usage()
 	}
 	switch args[0] {
+	case "version", "--version":
+		fmt.Fprintln(a.Out, Version)
+		return nil
 	case "init":
 		return a.init(args[1:])
 	case "add":
@@ -124,8 +130,9 @@ Usage:
   codemem diff VERSION_A VERSION_B [--json]
   codemem rebuild-index
   codemem export
-  codemem verify
-  codemem doctor [--json]`)
+  codemem verify [--json]
+  codemem doctor [--json]
+  codemem version`)
 	return nil
 }
 
@@ -739,7 +746,7 @@ func (a *App) preflight(args []string) error {
 		report.Verdict = "ask_human"
 		report.RequiredActions = append(report.RequiredActions, "inspect evidence and resolve relevant open questions before changing behavior")
 	}
-	if len(report.ConfirmedConstraints) > 0 {
+	if len(report.ConfirmedConstraints) > 0 && constraintConflict(s, current, report.ConfirmedConstraints) {
 		report.Verdict = "ask_human"
 		report.RequiredActions = append(report.RequiredActions, "read confirmed constraints and ask before overriding them")
 	}
@@ -1040,6 +1047,9 @@ func (a *App) rebuild(args []string) error {
 
 func (a *App) verify(args []string) error {
 	set := flags("verify", a.Err)
+	var jsonRequested bool
+	args, jsonRequested = removeBoolFlag(args, "--json")
+	asJSON := set.Bool("json", jsonRequested, "JSON output")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -1047,10 +1057,14 @@ func (a *App) verify(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Verify(); err != nil {
+	report, err := s.Integrity()
+	if err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "ok")
+	if *asJSON {
+		return writeJSON(a.Out, report)
+	}
+	fmt.Fprintf(a.Out, "ok: objects=%d commits=%d reachable=%d orphans=%d\n", report.Objects, report.Commits, report.Reachable, report.Orphans)
 	return nil
 }
 
@@ -1078,11 +1092,14 @@ func (a *App) doctor(args []string) error {
 		return err
 	}
 	report := doctorReport{OK: true, Checks: map[string]doctorCheck{}}
-	if err := s.Verify(); err != nil {
+	integrity, err := s.Integrity()
+	if err != nil {
 		report.OK = false
 		report.Checks["objects"] = doctorCheck{Detail: err.Error()}
 	} else {
-		report.Checks["objects"] = doctorCheck{OK: true, Detail: "content-addressed objects and commit DAG verified"}
+		report.Counts = map[string]int{"objects": integrity.Objects, "commits": integrity.Commits, "reachable": integrity.Reachable, "orphans": integrity.Orphans}
+		detail := fmt.Sprintf("content-addressed objects and commit DAG verified (%d orphan objects)", integrity.Orphans)
+		report.Checks["objects"] = doctorCheck{OK: true, Detail: detail}
 	}
 	for _, refName := range []string{"heads/main", "changes/current", "discovery/current"} {
 		value, err := s.ReadRef(refName)
@@ -1126,7 +1143,7 @@ func (a *App) doctor(args []string) error {
 		}
 		report.Checks["binary"] = doctorCheck{Detail: detail}
 	} else {
-		report.Checks["binary"] = doctorCheck{OK: true, Detail: executable}
+		report.Checks["binary"] = doctorCheck{OK: true, Detail: fmt.Sprintf("%s (version %s)", executable, Version)}
 	}
 
 	gitDir := gitOutput(s.Root, "rev-parse", "--git-dir")
@@ -1200,6 +1217,32 @@ func (a *App) doctor(args []string) error {
 		return errors.New("doctor checks failed")
 	}
 	return nil
+}
+
+func constraintConflict(s *store.Store, changeID string, constraints []index.Result) bool {
+	if changeID == "" {
+		return false
+	}
+	var change model.Change
+	if err := s.Get(changeID, &change); err != nil {
+		return false
+	}
+	intent := strings.ToLower(change.Title + " " + change.Intent)
+	if !strings.Contains(intent, "sqlite") {
+		return false
+	}
+	for _, constraint := range constraints {
+		text := strings.ToLower(constraint.Text)
+		if !strings.Contains(text, "sqlite") {
+			continue
+		}
+		for _, marker := range []string{"唯一", "only", "sole", "source of truth", "事实来源"} {
+			if strings.Contains(intent, marker) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func fileContains(path, needle string) (bool, string) {

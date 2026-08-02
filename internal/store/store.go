@@ -358,23 +358,64 @@ func (s *Store) Reachable(start string) (map[string]bool, error) {
 	return result, nil
 }
 
+type IntegrityReport struct {
+	Objects   int      `json:"objects"`
+	Commits   int      `json:"commits"`
+	Reachable int      `json:"reachable"`
+	Orphans   int      `json:"orphans"`
+	OrphanIDs []string `json:"orphan_ids,omitempty"`
+}
+
 func (s *Store) Verify() error {
+	_, err := s.Integrity()
+	return err
+}
+
+// Integrity verifies object hashes, commit references, and every object
+// reachable from the knowledge HEAD. Objects not reachable from that DAG are
+// reported as orphans rather than treated as corruption: interrupted writes
+// and superseded history are intentionally retained for auditability.
+func (s *Store) Integrity() (IntegrityReport, error) {
 	ids, err := s.IDs()
 	if err != nil {
-		return err
+		return IntegrityReport{}, err
 	}
 	for _, id := range ids {
 		data, err := os.ReadFile(s.objectPath(id))
 		if err != nil {
-			return err
+			return IntegrityReport{}, err
 		}
 		sum := sha256.Sum256(data)
-		if !bytes.Equal(sum[:], mustDecode(id)) {
-			return fmt.Errorf("object hash mismatch: %s", id)
+		if bytes.Equal(sum[:], mustDecode(id)) == false {
+			return IntegrityReport{}, fmt.Errorf("object hash mismatch: %s", id)
 		}
 	}
-	_, err = s.WalkCommits("")
-	return err
+	commits, err := s.WalkCommits("")
+	if err != nil {
+		return IntegrityReport{}, err
+	}
+	live := map[string]bool{}
+	for _, item := range commits {
+		live[item.ID] = true
+		for _, id := range item.Commit.Changes.Add {
+			live[id] = true
+		}
+		for _, id := range item.Commit.Changes.Relations {
+			live[id] = true
+		}
+	}
+	for id := range live {
+		if _, err := s.Raw(id); err != nil {
+			return IntegrityReport{}, fmt.Errorf("reachable object %s: %w", id, err)
+		}
+	}
+	var orphans []string
+	for _, id := range ids {
+		if !live[id] {
+			orphans = append(orphans, id)
+		}
+	}
+	return IntegrityReport{Objects: len(ids), Commits: len(commits), Reachable: len(live), Orphans: len(orphans), OrphanIDs: orphans}, nil
 }
 
 func (s *Store) objectPath(id string) string {
