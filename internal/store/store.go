@@ -176,6 +176,43 @@ func (s *Store) Get(id string, target any) error {
 	return json.Unmarshal(data, target)
 }
 
+// ImportRaw stores a previously serialized immutable object after validating
+// that its content hash matches id. It is used by portable knowledge bundles.
+func (s *Store) ImportRaw(id string, data []byte) error {
+	if len(id) != 64 {
+		return fmt.Errorf("invalid object id %q", id)
+	}
+	sum := sha256.Sum256(data)
+	if !bytes.Equal(sum[:], mustDecode(id)) {
+		return fmt.Errorf("object hash mismatch: %s", id)
+	}
+	path := s.objectPath(id)
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-object-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}
+
 func (s *Store) Raw(id string) (map[string]any, error) {
 	var value map[string]any
 	if err := s.Get(id, &value); err != nil {

@@ -91,6 +91,10 @@ func (a *App) Run(args []string) error {
 		return a.rebuild(args[1:])
 	case "export":
 		return a.export(args[1:])
+	case "bundle":
+		return a.bundle(args[1:])
+	case "knowledge":
+		return a.knowledge(args[1:])
 	case "verify":
 		return a.verify(args[1:])
 	case "doctor":
@@ -130,6 +134,12 @@ Usage:
   codemem diff VERSION_A VERSION_B [--json]
   codemem rebuild-index
   codemem export
+  codemem bundle export PATH [--signer NAME] [--allow-sensitive]
+  codemem bundle import PATH [--allow-sensitive]
+  codemem bundle audit PATH
+  codemem knowledge branch create NAME
+  codemem knowledge branch list
+  codemem knowledge merge NAME
   codemem verify [--json]
   codemem doctor [--json]
   codemem version`)
