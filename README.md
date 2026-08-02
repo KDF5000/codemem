@@ -2,6 +2,8 @@
 
 `codemem` is a local-first, versioned memory layer for codebases and coding agents. It records evidence, unresolved questions, human-confirmed decisions, and relationships without turning AI inference into project fact.
 
+Phase 0–3 are complete: agent behavior validation, workflow reliability, retrieval quality, and local knowledge portability. The current focus is real-world use in other repositories rather than adding more features.
+
 ## MVP architecture
 
 - `.codemem/objects/`: immutable canonical JSON objects addressed by SHA-256
@@ -32,6 +34,7 @@ go build -o ./bin/codemem ./cmd/codemem
 cd your-repository
 codemem init
 codemem agent install
+codemem hooks install
 
 # Start from the intent supplied to the coding agent
 codemem change start \
@@ -55,11 +58,12 @@ codemem answer <question-id> \
   --text "v3 clients retry forever when they receive NOT_FOUND" \
   --by alice
 
-codemem context "OrderQueryService legacy"
+codemem context "OrderQueryService legacy" --json
 codemem review-diff
+codemem doctor --json
+codemem verify --json
 codemem change finish --summary "Preserved v3 response semantics and added a retry regression test"
 codemem export
-codemem verify
 ```
 
 ## Commands
@@ -114,6 +118,20 @@ codemem question \
   --risk high \
   --file src/quota/manager.go
 ```
+
+### Retrieval and provenance
+
+Search results can be filtered by confidence, indexed kind, and scope. Results include relevance, confidence, evidence IDs, and warnings for inferred claims:
+
+```bash
+codemem context "SQLite" \\
+  --confidence human_confirmed \\
+  --kind constraint \\
+  --scope internal/store/store.go \\
+  --json
+```
+
+Conflicting human-confirmed claims in the same scope cause preflight to return `ask_human`. Inferred claims are presented as hypotheses requiring verification.
 
 ### Agent integration
 
@@ -173,22 +191,64 @@ codemem receipt status --json
 
 `preflight` writes a short-lived receipt bound to the current Git HEAD, branch, and file scope. The hook runs `codemem check-commit` and blocks a commit when the receipt is missing, expired, created for another HEAD/branch, or does not cover a staged file. It also rechecks the current preflight verdict. The receipt is runtime state and is ignored by Git.
 
-Use the same check in CI:
+Use the same checks in CI:
 
 ```bash
 codemem check-commit --json
-codemem verify
+codemem doctor --json
+codemem verify --json
 ```
 
-This does not prevent an agent from reading files before loading `AGENTS.md`; it makes the pre-commit boundary enforceable. Agent hooks or skills can be added later for earlier automatic bootstrap.
+`doctor` checks the binary, hooks, receipt, permissions, refs, object integrity, and index rebuildability. `verify` checks the content-addressed object graph and reports orphan objects.
 
-## Current MVP limits
+This does not prevent an agent from reading files before loading `AGENTS.md`; it makes the pre-commit boundary enforceable.
 
-- one mutable knowledge ref (`main`); commit objects already support multiple parents, but merge commands are not implemented
-- one active change per worktree
-- deterministic source scanning only; reasoning is supplied by the calling coding agent, not an embedded model provider
-- no AST-level symbol tracking yet
-- no S3 remote backend or object packing
-- `review-diff` correlates changed file paths with indexed knowledge; semantic diff analysis comes later
+### Knowledge branches and portable bundles
 
-These limits are intentional. The MVP tests whether questions are useful and whether confirmed knowledge is recalled during later changes before investing in remote storage or deeper indexing.
+Knowledge refs can be branched and merged without changing the immutable object model:
+
+```bash
+codemem knowledge branch create review
+codemem knowledge branch list
+codemem knowledge merge review
+```
+
+Portable bundles contain immutable objects and a manifest, never SQLite:
+
+```bash
+codemem bundle export /tmp/project-memory.zip --signer alice
+codemem bundle audit /tmp/project-memory.zip
+codemem bundle import /tmp/project-memory.zip
+```
+
+Export/import rejects sensitive-looking values such as private keys, API keys, passwords, and access tokens unless `--allow-sensitive` is explicitly provided.
+
+## What should be committed
+
+Commit project knowledge facts so other agents and clones can reuse them:
+
+```text
+.codemem/objects/
+.codemem/refs/heads/
+.codemem/refs/discovery/
+```
+
+Do not commit runtime state or derived indexes:
+
+```text
+.codemem/cache/
+.codemem/runtime/
+.git/codemem/index.sqlite
+```
+
+`.codemem/exports/` is an optional generated Markdown snapshot. Agent-specific temporary directories such as `.trae/cli/` should not be committed.
+
+## Current boundaries
+
+- one active change per worktree;
+- reasoning is supplied by the calling coding agent, not an embedded model provider;
+- symbol scope is supported when explicitly recorded; cross-language AST indexing is intentionally deferred;
+- remote synchronization is represented by portable object bundles, not a remote database;
+- cryptographic object digests and audit metadata are supported; a hosted signing service is not.
+
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the complete roadmap, design principles, and non-goals.
