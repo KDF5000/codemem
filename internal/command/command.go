@@ -673,15 +673,16 @@ func (a *App) changeFinish(args []string) error {
 }
 
 type preflightReport struct {
-	Schema               int            `json:"schema"`
-	Verdict              string         `json:"verdict"`
-	Files                []string       `json:"files"`
-	ActiveChange         string         `json:"active_change,omitempty"`
-	RelatedKnowledge     []index.Result `json:"related_knowledge"`
-	ConfirmedConstraints []index.Result `json:"confirmed_constraints"`
-	OpenQuestions        []index.Result `json:"open_questions"`
-	Warnings             []string       `json:"warnings,omitempty"`
-	RequiredActions      []string       `json:"required_actions,omitempty"`
+	Schema               int              `json:"schema"`
+	Verdict              string           `json:"verdict"`
+	Files                []string         `json:"files"`
+	ActiveChange         string           `json:"active_change,omitempty"`
+	RelatedKnowledge     []index.Result   `json:"related_knowledge"`
+	ConfirmedConstraints []index.Result   `json:"confirmed_constraints"`
+	Conflicts            []index.Conflict `json:"conflicts"`
+	OpenQuestions        []index.Result   `json:"open_questions"`
+	Warnings             []string         `json:"warnings,omitempty"`
+	RequiredActions      []string         `json:"required_actions,omitempty"`
 }
 
 func (a *App) preflight(args []string) error {
@@ -705,7 +706,7 @@ func (a *App) preflight(args []string) error {
 		return err
 	}
 	report := preflightReport{Schema: model.SchemaVersion, Verdict: "proceed", Files: files, ActiveChange: current,
-		RelatedKnowledge: []index.Result{}, ConfirmedConstraints: []index.Result{}, OpenQuestions: []index.Result{}}
+		RelatedKnowledge: []index.Result{}, ConfirmedConstraints: []index.Result{}, Conflicts: []index.Conflict{}, OpenQuestions: []index.Result{}}
 	seen := map[string]bool{}
 	for _, file := range files {
 		results, searchErr := index.Search(s, file, 50)
@@ -742,6 +743,15 @@ func (a *App) preflight(args []string) error {
 	if current == "" {
 		report.Verdict = "ask_human"
 		report.RequiredActions = append(report.RequiredActions, "record task intent with codemem change start")
+	}
+	conflicts, err := index.Conflicts(s)
+	if err != nil {
+		return err
+	}
+	report.Conflicts = conflicts
+	if len(conflicts) > 0 {
+		report.Verdict = "ask_human"
+		report.RequiredActions = append(report.RequiredActions, "resolve conflicting human-confirmed claims before changing behavior")
 	}
 	if len(report.OpenQuestions) > 0 {
 		report.Verdict = "ask_human"
@@ -878,6 +888,9 @@ func (a *App) context(args []string) error {
 	var jsonRequested bool
 	args, jsonRequested = removeBoolFlag(args, "--json")
 	asJSON := set.Bool("json", jsonRequested, "JSON output")
+	confidence := set.String("confidence", "", "filter by observed, inferred, or human_confirmed")
+	kind := set.String("kind", "", "filter by indexed kind")
+	scope := set.String("scope", "", "filter by file, module, or symbol scope")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -888,7 +901,7 @@ func (a *App) context(args []string) error {
 	if err != nil {
 		return err
 	}
-	results, err := index.Search(s, strings.Join(set.Args(), " "), 30)
+	results, err := index.SearchWithOptions(s, strings.Join(set.Args(), " "), 30, index.SearchOptions{Confidence: *confidence, Kind: *kind, Scope: *scope})
 	if err != nil {
 		return err
 	}
@@ -897,6 +910,15 @@ func (a *App) context(args []string) error {
 	}
 	for _, result := range results {
 		fmt.Fprintf(a.Out, "%s  %-12s %s\n    scope: %s\n", result.ID[:12], result.Kind, result.Text, result.Scope)
+		if result.Confidence != "" {
+			fmt.Fprintf(a.Out, "    confidence: %s\n", result.Confidence)
+		}
+		if len(result.Evidence) > 0 {
+			fmt.Fprintf(a.Out, "    evidence: %s\n", strings.Join(result.Evidence, ", "))
+		}
+		if result.Warning != "" {
+			fmt.Fprintf(a.Out, "    warning: %s\n", result.Warning)
+		}
 	}
 	return nil
 }

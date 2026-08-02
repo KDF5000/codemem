@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/KDF5000/codemem/internal/model"
@@ -27,11 +28,15 @@ CREATE VIRTUAL TABLE search USING fts5(object_id UNINDEXED, kind, text, scope);
 `
 
 type Result struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Text   string `json:"text"`
-	Scope  string `json:"scope"`
-	Status string `json:"status,omitempty"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Text       string   `json:"text"`
+	Scope      string   `json:"scope"`
+	Status     string   `json:"status,omitempty"`
+	Confidence string   `json:"confidence,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+	Relevance  float64  `json:"relevance,omitempty"`
+	Warning    string   `json:"warning,omitempty"`
 }
 
 func Rebuild(s *store.Store) (map[string]int, error) {
@@ -147,7 +152,17 @@ func Ensure(s *store.Store) (*sql.DB, error) {
 	return db, nil
 }
 
+type SearchOptions struct {
+	Confidence string
+	Kind       string
+	Scope      string
+}
+
 func Search(s *store.Store, query string, limit int) ([]Result, error) {
+	return SearchWithOptions(s, query, limit, SearchOptions{})
+}
+
+func SearchWithOptions(s *store.Store, query string, limit int, options SearchOptions) ([]Result, error) {
 	db, err := Ensure(s)
 	if err != nil {
 		return nil, err
@@ -159,13 +174,21 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 	}
 	var rows *sql.Rows
 	if strings.TrimSpace(query) == "" {
-		rows, err = db.Query("SELECT object_id,kind,text,scope FROM search LIMIT ?", limit)
+		sqlLimit := limit
+		if options.Confidence != "" || options.Kind != "" || options.Scope != "" {
+			sqlLimit = limit * 10
+		}
+		rows, err = db.Query("SELECT object_id,kind,text,scope,bm25(search) FROM search ORDER BY bm25(search) LIMIT ?", sqlLimit)
 	} else {
 		tokens := strings.Fields(strings.ReplaceAll(query, `"`, ""))
 		for i := range tokens {
-			tokens[i] = `"` + tokens[i] + `"`
+			tokens[i] = `"` + strings.ReplaceAll(tokens[i], `"`, "") + `"`
 		}
-		rows, err = db.Query("SELECT object_id,kind,text,scope FROM search WHERE search MATCH ? LIMIT ?", strings.Join(tokens, " OR "), limit)
+		sqlLimit := limit
+		if options.Confidence != "" || options.Kind != "" || options.Scope != "" {
+			sqlLimit = limit * 10
+		}
+		rows, err = db.Query("SELECT object_id,kind,text,scope,bm25(search) FROM search WHERE search MATCH ? ORDER BY bm25(search) LIMIT ?", strings.Join(tokens, " OR "), sqlLimit)
 	}
 	if err != nil {
 		return nil, err
@@ -174,10 +197,18 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 	var results []Result
 	for rows.Next() {
 		var result Result
-		if err := rows.Scan(&result.ID, &result.Kind, &result.Text, &result.Scope); err != nil {
+		var rank float64
+		if err := rows.Scan(&result.ID, &result.Kind, &result.Text, &result.Scope, &rank); err != nil {
 			return nil, err
 		}
+		result.Relevance = -rank
 		if _, drop := filtered[result.ID]; drop {
+			continue
+		}
+		if options.Kind != "" && result.Kind != options.Kind {
+			continue
+		}
+		if options.Scope != "" && !strings.Contains(strings.ToLower(result.Scope), strings.ToLower(filepath.ToSlash(options.Scope))) {
 			continue
 		}
 		results = append(results, result)
@@ -185,6 +216,48 @@ func Search(s *store.Store, query string, limit int) ([]Result, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	for i := range results {
+		var raw map[string]any
+		if err := s.Get(results[i].ID, &raw); err != nil {
+			return nil, err
+		}
+		if confidence, ok := raw["confidence"].(map[string]any); ok {
+			results[i].Confidence = stringValue(confidence["level"])
+			if results[i].Confidence == "inferred" {
+				results[i].Warning = "inferred claim requires verification"
+			}
+		}
+		if options.Confidence != "" && results[i].Confidence != options.Confidence {
+			results[i].ID = ""
+			continue
+		}
+		if evidence, ok := raw["evidence"].([]any); ok {
+			for _, id := range evidence {
+				results[i].Evidence = append(results[i].Evidence, fmt.Sprint(id))
+			}
+		}
+	}
+	filteredResults := results[:0]
+	for _, result := range results {
+		if result.ID != "" {
+			filteredResults = append(filteredResults, result)
+		}
+	}
+	results = filteredResults
+	if len(results) > limit {
+		results = results[:limit]
+	}
+	queryLower := strings.ToLower(query)
+	for i := range results {
+		for _, token := range strings.Fields(queryLower) {
+			if token != "" && strings.Contains(strings.ToLower(results[i].Scope), token) {
+				results[i].Relevance += 2
+			}
+		}
+	}
+	sort.SliceStable(results, func(i, j int) bool {
+		return results[i].Relevance > results[j].Relevance
+	})
 	resolved, err := resolvedQuestionsDB(db)
 	if err != nil {
 		return nil, err
@@ -298,16 +371,29 @@ func extractScopes(raw map[string]any) []string {
 			switch typed := child.(type) {
 			case []any:
 				for _, item := range typed {
-					result = append(result, fmt.Sprint(item))
+					result = appendScope(result, fmt.Sprint(item))
 				}
 			case string:
 				if typed != "" {
-					result = append(result, typed)
+					result = appendScope(result, typed)
 				}
 			}
 		}
 	}
 	return result
+}
+
+func appendScope(scopes []string, value string) []string {
+	value = filepath.ToSlash(strings.TrimSpace(value))
+	if value == "" {
+		return scopes
+	}
+	for _, existing := range scopes {
+		if existing == value {
+			return scopes
+		}
+	}
+	return append(scopes, value)
 }
 
 func searchable(raw map[string]any) (string, string) {
