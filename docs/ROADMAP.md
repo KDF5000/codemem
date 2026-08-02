@@ -102,6 +102,8 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 
 目标：在不牺牲本地事实来源和审计能力的前提下支持团队协作。
 
+状态：已完成本地协作/可移植 MVP。知识 branch、双 parent DAG merge、objects/refs bundle、manifest digest、导入校验、审计和敏感信息保护均已实现。远程同步采用可审计 bundle 协议，不同步 SQLite 数据库。
+
 工作项：
 
 - 设计知识 commit 的分支、合并和冲突解决；
@@ -111,7 +113,7 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 - 远程存储只能同步不可变对象和 refs，不能把远程数据库变成事实来源；
 - 增加敏感信息扫描和对象上传前的脱敏/拒绝策略。
 
-完成标准：两个开发者可以安全合并知识变更，并保留来源、作者、时间、Git state 和冲突记录。
+完成标准：两个开发者可以安全合并知识变更，并保留来源、作者、时间、Git state 和冲突记录。已通过 branch/list、双 parent merge、bundle round-trip、digest audit、敏感信息拒绝和 Windows build 测试。
 
 ### Phase 4：规模化和生态
 
@@ -127,6 +129,19 @@ Phase 0 已完成第一轮 Trae 效果验证：核心约束召回、代码/Git �
 - 性能基准：bootstrap、preflight、context、rebuild-index 的延迟和资源上限。
 
 这些工作必须在 Phase 0～2 证明核心价值后再投入。
+
+## Phase 3 完成记录
+
+Phase 3 已完成本地协作和可移植性 MVP：
+
+- `codemem knowledge branch create/list` 管理知识 refs；
+- `codemem knowledge merge NAME` 创建双 parent Knowledge Commit；
+- `codemem bundle export/import/audit PATH` 只处理 immutable objects 和 refs 关联的 manifest；
+- manifest 使用 SHA-256 digest，并保留 repository、head、object list 和 signer metadata；
+- bundle import 逐个校验对象 hash，默认扫描并拒绝敏感信息；
+- SQLite 不进入 bundle，也不成为远程事实来源。
+
+当前未做云端服务、权限系统和数据库同步；这些属于后续在本地 bundle 协议稳定后的扩展。
 
 ## Phase 2 完成记录
 
